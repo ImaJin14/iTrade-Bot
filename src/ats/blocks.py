@@ -172,12 +172,25 @@ class StopSize(Frozen):
     max_atr: Decimal = Field(gt=0)
 
 
-class OrderBlock(Structure):
+class BlockSearch(Structure):
     kind: Literal["bos", "choch", "any"]
     zone: Literal["body", "range"]
+    max_age_candles: int = Field(ge=1, le=WINDOW)
+
+
+class ReturnedToBlock(BlockSearch):
+    entry_timeframe: Timeframe
+    within_candles: int = Field(ge=1, le=WINDOW)
+
+
+class LiquidityAhead(Frozen):
+    timeframe: Timeframe
+    swing_strength: int = Field(ge=1, le=50)
+
+
+class OrderBlock(BlockSearch):
     entry_at: Literal["near_edge", "middle", "far_edge"]
     require_untouched: bool
-    max_age_candles: int = Field(ge=1, le=WINDOW)
     atr_period: int = Field(ge=2, le=200)
     stop_buffer_atr: Decimal = Field(ge=0)
     target_r: Decimal = Field(gt=0)
@@ -264,52 +277,96 @@ def _stop_size(view: MarketView, setup: TradeSetup, p: StopSize) -> RuleResult:
     return RuleResult(p.min_atr <= size <= p.max_atr, f"stop is {size:.2f} ATR")
 
 
-def _order_block(view: MarketView, key: str, p: OrderBlock) -> TradeSetup | None:
-    """Limit order at the last opposite candle before the leg that broke structure."""
-    candles = view.closed(p.timeframe, WINDOW)
+@dataclass(frozen=True)
+class Zone:
+    side: Side
+    candle: Candle
+    near: Decimal
+    far: Decimal
+    break_index: int
+
+
+def _find_zone(candles: Sequence[Candle], p: BlockSearch) -> Zone | None:
+    """The last opposite candle before the leg that made the latest matching break."""
     last = _latest(find_breaks(candles, p.swing_strength, p.break_by), p.kind)
     if last is None or len(candles) - 1 - last.index >= p.max_age_candles:
         return None
     buy, sign = last.side is Side.BUY, last.side.sign
     leg = range(last.swing_index, last.index + 1)
     origin = min(leg, key=lambda i: (candles[i].low if buy else -candles[i].high, -i))
-    block = next(
-        (
-            candles[i]
-            for i in range(origin, last.swing_index - 1, -1)
-            if (candles[i].close - candles[i].open) * sign < 0
-        ),
-        None,
-    )
+    for i in range(origin, last.swing_index - 1, -1):
+        c = candles[i]
+        if (c.close - c.open) * sign < 0:
+            low, high = sorted((c.open, c.close)) if p.zone == "body" else (c.low, c.high)
+            near, far = (high, low) if buy else (low, high)
+            return Zone(last.side, c, near, far, last.index)
+    return None
+
+
+def _order_block(view: MarketView, key: str, p: OrderBlock) -> TradeSetup | None:
+    """Limit order at the order block."""
+    candles = view.closed(p.timeframe, WINDOW)
+    zone = _find_zone(candles, p)
     atr = average_true_range(candles, p.atr_period)
-    if block is None or atr is None:
+    if zone is None or atr is None:
         return None
-    if p.zone == "body":
-        bottom, top = sorted((block.open, block.close))
-    else:
-        bottom, top = block.low, block.high
-    near, far = (top, bottom) if buy else (bottom, top)
+    buy, sign = zone.side is Side.BUY, zone.side.sign
+    near, far = zone.near, zone.far
     entry = {"near_edge": near, "middle": (near + far) / 2, "far_edge": far}[p.entry_at]
-    since = candles[last.index + 1 :]
+    since = candles[zone.break_index + 1 :]
     if p.require_untouched and any(c.low <= near if buy else c.high >= near for c in since):
         return None
-    stop = (block.low if buy else block.high) - sign * p.stop_buffer_atr * atr
+    stop = (zone.candle.low if buy else zone.candle.high) - sign * p.stop_buffer_atr * atr
     risk = (entry - stop) * sign
     target = entry + sign * p.target_r * risk
     if risk <= 0 or (candles[-1].close - entry) * sign <= 0 or min(stop, target) <= 0:
         return None
     return TradeSetup(
         instrument_key=key,
-        side=last.side,
+        side=zone.side,
         entry=entry,
         stop_loss=stop,
         take_profit=target,
         # The break identifies the setup, so one order block can only be ordered once.
-        created_at=candles[last.index].close_time,
+        created_at=candles[zone.break_index].close_time,
         strategy_id="",
         strategy_version="",
         strategy_hash="",
     )
+
+
+def _returned(view: MarketView, setup: TradeSetup, p: ReturnedToBlock) -> RuleResult:
+    """Price came back to a higher-timeframe order block that still holds."""
+    candles = view.closed(p.timeframe, WINDOW)
+    zone = _find_zone(candles, p)
+    if zone is None or zone.side is not setup.side:
+        return RuleResult(False, f"no {p.timeframe} order block in the trade direction")
+    sign = zone.side.sign
+    confirmed = candles[zone.break_index]
+    if any((c.close - zone.far) * sign < 0 for c in candles[zone.break_index + 1 :]):
+        return RuleResult(False, f"{p.timeframe} order block was closed through")
+    low, high = sorted((zone.near, zone.far))
+    recent = view.closed(p.entry_timeframe, p.within_candles)
+    touched = any(
+        c.open_time >= confirmed.close_time and c.low <= high and c.high >= low for c in recent
+    )
+    return RuleResult(touched, f"{p.timeframe} block {low} to {high}")
+
+
+def _liquidity_ahead(view: MarketView, setup: TradeSetup, p: LiquidityAhead) -> RuleResult:
+    """An untaken swing high rests above a buy, or an untaken swing low below a sell."""
+    candles = view.closed(p.timeframe, WINDOW)
+    buy = setup.side is Side.BUY
+    prices = [
+        s.price
+        for s in find_swings(candles, p.swing_strength)
+        if s.is_high is buy
+        and (s.price - setup.entry) * setup.side.sign > 0
+        and all(c.high <= s.price if buy else c.low >= s.price for c in candles[s.index + 1 :])
+    ]
+    if not prices:
+        return RuleResult(False, f"no untaken {p.timeframe} liquidity ahead")
+    return RuleResult(True, f"liquidity at {min(prices) if buy else max(prices)}")
 
 
 Check = Callable[[MarketView, TradeSetup, Any], RuleResult]
@@ -318,6 +375,8 @@ RULES: dict[str, tuple[type[Frozen], Check]] = {
     "structure_break": (StructureBreak, _structure_break),
     "liquidity_sweep": (Sweep, _sweep),
     "sweep_then_choch": (SweepThenChoch, _sweep_then_choch),
+    "returned_to_order_block": (ReturnedToBlock, _returned),
+    "liquidity_ahead": (LiquidityAhead, _liquidity_ahead),
     "session": (Session, _session),
     "moving_average_side": (MovingAverage, _moving_average),
     "stop_size": (StopSize, _stop_size),

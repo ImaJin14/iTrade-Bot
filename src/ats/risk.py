@@ -8,6 +8,7 @@ from __future__ import annotations
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
 from decimal import ROUND_DOWN, Decimal
 from pathlib import Path
 
@@ -40,6 +41,8 @@ class RiskLimits(Frozen):
     max_trades_per_day: int = Field(ge=1)
     max_losses_per_day: int = Field(ge=1)
     max_trades_per_month: int | None = Field(default=None, ge=1)
+    # After a loss, only take a setup that formed after that loss closed.
+    new_setup_after_loss: bool = True
     correlation_threshold: Fraction = Field(default=Decimal("0.7"), gt=0, le=1)
 
     @model_validator(mode="after")
@@ -92,6 +95,7 @@ class Portfolio:
     trades_today: int = 0
     losses_today: int = 0
     trades_this_month: int = 0
+    last_loss_at: datetime | None = None
 
 
 @dataclass(frozen=True)
@@ -191,6 +195,9 @@ class RiskEngine:
         monthly = lim.max_trades_per_month
         if monthly is not None and p.trades_this_month + pending >= monthly:
             reasons.append(f"trades this month: {p.trades_this_month + pending} of {monthly}")
+        lost = p.last_loss_at
+        if lim.new_setup_after_loss and lost is not None and setup.created_at <= lost:
+            reasons.append("setup formed before the last loss")
         if reasons:
             return refuse(*reasons, halts=halts)
 

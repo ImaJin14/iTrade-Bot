@@ -58,6 +58,13 @@ def parser() -> argparse.ArgumentParser:
     size.add_argument("--spread", type=Decimal, default=Decimal(0))
     size.add_argument("--quote-to-account", type=Decimal, default=Decimal(1))
 
+    test = sub.add_parser("backtest", help="replay a strategy file on saved candles")
+    test.add_argument("--file", type=Path, required=True)
+    test.add_argument("--market", type=Path, required=True)
+    test.add_argument("--data", type=Path, required=True)
+    test.add_argument("--equity", type=Decimal, required=True)
+    test.add_argument("--trades", type=Path, help="also save every trade to this CSV")
+
     fetch = sub.add_parser("fetch", help="download public crypto candles to CSV")
     fetch.add_argument("exchange")
     fetch.add_argument("symbol")
@@ -123,6 +130,82 @@ def _fetch(args: argparse.Namespace) -> int:
     return 0 if candles else 1
 
 
+def _backtest(args: argparse.Namespace, limits: RiskLimits) -> int:
+    from ats.backtest import run_backtest, strategy_timeframes
+    from ats.blocks import builtin_registry
+    from ats.market import load_candles, load_market
+    from ats.paper import PaperBroker
+    from ats.qualification import WAIVABLE
+    from ats.strategy import StrategyEngine
+
+    spec = parse(args.file.read_text(encoding="utf-8"))
+    if problems(spec):
+        return _report(spec)
+    market = load_market(args.market)
+    candles = load_candles(args.data)
+    base = candles[0].timeframe
+    key = market.instrument.key
+    broker = PaperBroker(
+        cash=args.equity,
+        instruments={key: market.instrument},
+        costs={key: market.costs},
+        fx=lambda currency, at: market.quote_to_account,
+        margin_rate={key: market.margin_rate},
+        overnight={key: market.overnight.terms()},
+    )
+    audit = AuditLog(":memory:")
+    control = SystemControl(":memory:", audit, spec, limits)
+    control.set_mode(Mode.PAPER, "backtest")
+    report = run_backtest(
+        engine=StrategyEngine(spec, builtin_registry()),
+        limits=limits,
+        broker=broker,
+        control=control,
+        audit=audit,
+        instrument_key=key,
+        candles=candles,
+        timeframes=strategy_timeframes(spec),
+        base=base,
+        waived=WAIVABLE,
+    )
+
+    def show(value: Decimal | None, style: str) -> str:
+        return "n/a" if value is None else format(value, style)
+
+    print(f"{candles[0].open_time:%Y-%m-%d} to {candles[-1].close_time:%Y-%m-%d}, {base} candles")
+    print(f"trades: {report.trades}")
+    print(f"win rate: {show(report.win_rate, '.1%')}")
+    print(f"average result: {show(report.expectancy_r, '.2f')} R")
+    print(f"profit factor: {show(report.profit_factor, '.2f')}")
+    print(f"net result: {report.net_profit:.2f} on {args.equity}")
+    print(f"largest drawdown: {report.max_drawdown:.1%}")
+    print(f"longest losing streak: {report.longest_losing_streak}")
+    print(f"fees and overnight charges: {report.total_costs:.2f} (spread is in the prices)")
+    if report.halted:
+        print(f"STOPPED EARLY by a safety limit: {report.halted}")
+    print("not checked: " + ", ".join(report.waived_checks))
+    for reason, count in sorted(report.rejections.items(), key=lambda r: -r[1]):
+        print(f"  {count} setups refused: {reason}")
+    if args.trades:
+        with args.trades.open("w", newline="", encoding="utf-8") as handle:
+            writer = csv.writer(handle)
+            writer.writerow(["opened", "closed", "side", "size", "entry", "exit", "R", "reason"])
+            for t in broker.closed:
+                writer.writerow(
+                    [
+                        t.opened_at,
+                        t.closed_at,
+                        t.side,
+                        t.size,
+                        t.entry,
+                        t.exit,
+                        f"{t.r_multiple:.2f}",
+                        t.exit_reason,
+                    ]
+                )
+    return 0
+
+
 def _report(spec: StrategySpec) -> int:
     print(f"{spec.id} {spec.version} ({spec.content_hash[:12]})")
     found = problems(spec)
@@ -165,6 +248,12 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "fetch":
         return _fetch(args)
 
+    if args.command == "backtest":
+        try:
+            return _backtest(args, limits)
+        except (LibraryError, OSError, ValueError) as error:
+            print(f"refused: {error}", file=sys.stderr)
+            return 1
     if args.command == "web":
         import uvicorn
 

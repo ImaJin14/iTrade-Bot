@@ -105,6 +105,14 @@ class Candle(Frozen):
     close: Positive
     volume: NonNegative = Decimal(0)
 
+    @property
+    def timeframe(self) -> Timeframe:
+        size = self.close_time - self.open_time
+        for timeframe, duration in FIXED_DURATIONS.items():
+            if duration == size:
+                return timeframe
+        raise ValueError(f"{size} is not a supported candle length")
+
     @model_validator(mode="after")
     def _consistent(self) -> Candle:
         if self.close_time <= self.open_time:

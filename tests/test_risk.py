@@ -2,7 +2,7 @@ from decimal import Decimal as D
 from pathlib import Path
 
 import pytest
-from conftest import FREE, instrument, limits, setup
+from conftest import FREE, T0, H, instrument, limits, setup
 from hypothesis import given
 from hypothesis import strategies as st
 
@@ -140,3 +140,10 @@ def test_approved_risk_never_exceeds_budget(equity, stop, spread, side):
     assert decision.risk <= equity * D("0.01")
     assert decision.size % D("0.01") == 0
     assert decision.approved == (decision.size > 0)
+
+
+def test_after_a_loss_only_a_new_setup_counts():
+    p = folio(last_loss_at=T0)
+    assert "setup formed before the last loss" in assess(p=p).reasons
+    assert assess(setup(at=T0 + H), p=p).approved
+    assert assess(p=p, lim=limits(new_setup_after_loss=False)).approved

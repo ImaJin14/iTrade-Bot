@@ -15,6 +15,7 @@ take_profit_rule: null
 minimum_reward_to_risk: null
 invalidation_rule: null
 setup_cancellation_rule: null
+order_lifetime_minutes: null
 reentry_rule: null
 sessions: null
 instruments: null

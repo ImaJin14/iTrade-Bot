@@ -17,6 +17,7 @@ stop_loss_rule: null
 take_profit_rule: null
 invalidation_rule: null
 setup_cancellation_rule: null
+order_lifetime_minutes: null   # an unfilled order is cancelled after this long
 reentry_rule: null
 sessions: null
 instruments: null
@@ -54,6 +55,22 @@ mandatory:
       reclaim_within: null     # candles allowed to close back inside; 1 means the same candle
       max_gap: null            # most candles between the sweep and the CHOCH
       within_candles: null     # how recent the CHOCH must be
+  - id: higher-timeframe-order-block
+    description: Price returned to a higher-timeframe order block that still holds
+    evaluator: returned_to_order_block
+    params:
+      timeframe: 4h
+      swing_strength: null
+      break_by: null
+      kind: any                # a BOS or an MSS may confirm it
+      zone: null
+      max_age_candles: null
+      entry_timeframe: 1h
+      within_candles: null     # how recently price must have touched it
+  - id: liquidity-ahead
+    description: Untaken liquidity rests beyond the entry, in the trade direction
+    evaluator: liquidity_ahead
+    params: {timeframe: 4h, swing_strength: null}
   - id: trading-hours
     description: Only during my sessions
     evaluator: session

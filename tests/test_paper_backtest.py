@@ -164,7 +164,7 @@ def test_backtest_end_to_end(control, audit):
 
 def test_backtest_rejects_unknown_conditions_without_waivers(control, audit):
     report = run(control, audit, [(101, 102, 99, 101)] * 3, always, waived=())
-    assert report.trades == 0 and report.rejections["no_major_event: unknown"] == 3
+    assert report.trades == 0 and report.rejections["no_major_event: unknown"] == 3  # three setups
 
 
 def test_backtest_halts_on_losing_streak(control, audit):

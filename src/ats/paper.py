@@ -323,6 +323,7 @@ class PaperBroker:
             losses_today=sum(
                 day is not None and t.closed_at > day and t.pnl < 0 for t in self.closed
             ),
+            last_loss_at=max((t.closed_at for t in self.closed if t.pnl < 0), default=None),
             trades_this_month=sum(month is not None and t >= month for t in opened),
         )
 

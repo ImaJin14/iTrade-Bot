@@ -51,6 +51,7 @@ class StrategySpec(Frozen):
     minimum_reward_to_risk: Decimal | None = Field(default=None, gt=0)
     invalidation_rule: str | None = None
     setup_cancellation_rule: str | None = None
+    order_lifetime_minutes: int | None = Field(default=None, ge=1)
     reentry_rule: str | None = None
     sessions: list[str] | None = None
     instruments: list[str] | None = None

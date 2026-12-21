@@ -12,11 +12,11 @@ from ats.audit import AuditLog
 from ats.control import SystemControl
 from ats.execution import ExecutionError, OrderManager, OrderType, client_order_id
 from ats.marketdata import MarketView, check_series, resample
-from ats.models import Candle, Timeframe
+from ats.models import FIXED_DURATIONS, Candle, Timeframe
 from ats.paper import ClosedTrade, PaperBroker
 from ats.qualification import Check, Conditions, qualify
 from ats.risk import RiskEngine, RiskLimits
-from ats.strategy import StrategyEngine
+from ats.strategy import StrategyEngine, StrategySpec
 
 ZERO = Decimal(0)
 
@@ -73,6 +73,14 @@ def summarise(
     )
 
 
+def strategy_timeframes(spec: StrategySpec) -> set[Timeframe]:
+    """Every timeframe the strategy's blocks read."""
+    rules = [*spec.mandatory, *spec.confirmations, *spec.optional_filters]
+    settings = [spec.proposer_params, *(rule.params for rule in rules)]
+    names = ("timeframe", "entry_timeframe")
+    return {Timeframe(p[name]) for p in settings for name in names if name in p}
+
+
 def run_backtest(
     *,
     engine: StrategyEngine,
@@ -88,7 +96,6 @@ def run_backtest(
     max_cost_share: Decimal = Decimal("0.2"),
     waived: Collection[Check] = (),
     order_type: OrderType = OrderType.LIMIT,
-    order_lifetime: timedelta | None = None,
 ) -> Report:
     """Replay one instrument. Decisions at a close can only fill from the next candle."""
     if not candles:
@@ -97,6 +104,8 @@ def run_backtest(
     end = candles[-1].close_time
     series: dict[Timeframe, Sequence[Candle]] = {base: candles}
     for timeframe in set(timeframes) - {base}:
+        if FIXED_DURATIONS.get(timeframe, timedelta(days=28)) < FIXED_DURATIONS[base]:
+            raise ValueError(f"the strategy needs {timeframe} candles, but the data is {base}")
         series[timeframe] = resample(candles, timeframe, now=end, day_offset=day_offset)
 
     risk_engine = RiskEngine(limits)
@@ -105,6 +114,7 @@ def run_backtest(
     instrument = broker.instruments[instrument_key]
     costs = broker.costs[instrument_key]
     rejections: Counter[str] = Counter()
+    counted: set[tuple[str, str]] = set()
 
     for candle in candles:
         clock[0] = candle.close_time
@@ -148,9 +158,12 @@ def run_backtest(
             at=candle.close_time,
         )
         if not result.accepted:
-            rejections.update(result.reasons)
+            # A setup is offered on many candles; count each reason once per setup.
+            fresh = {(client_order_id(setup), reason) for reason in result.reasons} - counted
+            counted |= fresh
+            rejections.update(reason for _, reason in fresh)
             continue
-        expires = candle.close_time + order_lifetime if order_lifetime else None
+        expires = candle.close_time + timedelta(minutes=engine.spec.order_lifetime_minutes or 0)
         try:
             orders.submit(setup, decision, order_type, expires_at=expires)
         except ExecutionError as error:

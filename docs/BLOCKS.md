@@ -40,6 +40,8 @@ Each can be mandatory, a confirmation or an optional filter.
 | `structure_break` | The latest BOS, CHOCH or either agrees and is recent enough |
 | `liquidity_sweep` | A swing was taken and price closed back inside, recently |
 | `sweep_then_choch` | A sweep came first, then a CHOCH, both in the trade direction |
+| `returned_to_order_block` | Price recently touched a higher-timeframe order block that has not been closed through |
+| `liquidity_ahead` | An untaken swing high rests above a buy, or a swing low below a sell |
 | `session` | The time and weekday are inside your windows |
 | `moving_average_side` | Price is on the trade's side of a simple moving average |
 | `stop_size` | The stop is between two sizes, measured in ATR |
@@ -53,6 +55,14 @@ Each can be mandatory, a confirmation or an optional filter.
 - **Sweep:** the first time price goes past a swing, if it closes back inside within
   `reclaim_within` candles.
 - Blocks look at the last 500 closed candles of their timeframe.
+
+## Backtest it
+
+`ats fetch kraken BTC/USD 1h --days 30 --out data/btc.csv` saves candles, then
+`ats backtest --file my.yaml --market config/markets/eurusd-example.yaml --data FILE`
+runs a strategy file without activating it. Copy the market file and put in your own
+broker's contract terms and costs. Checks with no data source yet (news, market regime,
+liquidity) are skipped, and the report says so.
 
 Not available yet: fair value gaps, equal highs and lows, previous-day and session levels,
 partial exits, trailing stops and break-even moves. A rule that needs one needs a new block.

@@ -102,6 +102,7 @@ def spec(**kw) -> StrategySpec:
         owner_approved=True,
         trend_timeframes=["4h"],
         entry_timeframe="1h",
+        order_lifetime_minutes=600,
         minimum_reward_to_risk="2",
         sessions=["any"],
         instruments=["EURUSD"],

@@ -104,7 +104,13 @@ def filled(**kw) -> str:
                  "stop_loss_rule", "take_profit_rule", "invalidation_rule",
                  "setup_cancellation_rule", "reentry_rule", "max_trades"):  # fmt: skip
         data[name] = "test"
-    data |= dict(trend_timeframes=["1h"], sessions=["any"], instruments=["X"], proposer_params=OB)
+    data |= dict(
+        trend_timeframes=["1h"],
+        order_lifetime_minutes=600,
+        sessions=["any"],
+        instruments=["X"],
+        proposer_params=OB,
+    )
     data["mandatory"] = [
         dict(id="c", description="", evaluator="sweep_then_choch", params=CHOCH),
     ]
@@ -266,3 +272,57 @@ def test_web_page(tmp_path):
 
 def test_window_is_large_enough_for_every_setting():
     assert WINDOW >= 2 * 50 + 1
+
+
+def test_returned_to_order_block_and_when_it_breaks():
+    rule = builtin_registry().evaluators["returned_to_order_block"]
+    base = dict(timeframe="1h", swing_strength=1, break_by="close", kind="any", zone="range",
+                max_age_candles=20, entry_timeframe="1h", within_candles=1)  # fmt: skip
+    buy = setup("104", "99", "119")
+    assert not rule(view(), buy, base).passed  # price is still above the block
+    back = [*BARS, (109, 110, 103.5, 105)]
+    assert rule(view(back), buy, base).passed
+    assert not rule(view(back), setup("104", "109", "89", Side.SELL), base).passed
+    # The body is 101 to 103: a close at 100 ends it without breaking the swing low at 99.
+    broken = [*BARS, (109, 110, 99.5, 100), (100, 104, 99.5, 103)]
+    assert "closed through" in rule(view(broken), buy, base | dict(zone="body")).evidence
+
+
+def test_liquidity_ahead_must_be_untaken():
+    rule = builtin_registry().evaluators["liquidity_ahead"]
+    params = dict(timeframe="1h", swing_strength=1)
+    assert "112" in rule(view(), setup("104", "99", "119"), params).evidence
+    taken = [*BARS, (109, 113, 108, 112)]
+    assert not rule(view(taken), setup("104", "99", "119"), params).passed
+
+
+def test_backtest_command(tmp_path, capsys):
+    data = tmp_path / "d.csv"
+    rows = [*BARS, (109, 110, 103.5, 105), (105, 120, 104.5, 119), (119, 120, 118, 119)]
+    lines = ["open_time,close_time,open,high,low,close,volume"]
+    for c in bars(rows):
+        lines.append(f"{c.open_time},{c.close_time},{c.open},{c.high},{c.low},{c.close},0")
+    data.write_text("\n".join(lines))
+    (tmp_path / "s.yaml").write_text(filled())
+    market = yaml.safe_load((ROOT / "config/markets/eurusd-example.yaml").read_text())
+    market["instrument"] |= dict(contract_size="1", size_step="1", min_size="1")
+    market["costs"] = dict(spread="0", slippage="0")
+    market["overnight"] = {}
+    (tmp_path / "m.yaml").write_text(yaml.safe_dump(market))
+    run = [
+        "backtest",
+        "--file",
+        str(tmp_path / "s.yaml"),
+        "--market",
+        str(tmp_path / "m.yaml"),
+        "--data",
+        str(data),
+        "--equity",
+        "10000",
+        "--trades",
+        str(tmp_path / "t.csv"),
+    ]
+    assert main(run) == 0
+    out = capsys.readouterr().out
+    assert "trades: 1" in out and "average result: 3.00 R" in out and "not checked" in out
+    assert len((tmp_path / "t.csv").read_text().splitlines()) == 2
