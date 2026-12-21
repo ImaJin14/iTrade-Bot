@@ -8,8 +8,8 @@
 To change something, edit the file, raise `version`, and upload again. Old versions
 are never overwritten, so going back is `ats strategy activate` with the old number.
 
-**Switching turns trading off** until you start it again and voids the old test evidence, because the new
-rules have not been tested. A strategy file cannot change the risk limits, and it cannot
+**Switching turns trading off** until you start it again. It also voids the old test evidence,
+because the new rules have not been tested. A strategy file cannot change the risk limits, and it cannot
 contain code.
 
 The wording fields (`entry_rules` and so on) are kept for reference. **Only the blocks
