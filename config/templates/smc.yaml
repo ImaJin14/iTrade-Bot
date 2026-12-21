@@ -1,0 +1,65 @@
+# Smart money template. Fill in every null, then upload it.
+# To change your strategy later: edit, raise the version number, upload again.
+# docs/BLOCKS.md explains every block and setting.
+id: my-smc
+version: "1"
+owner_approved: false          # set to true when you agree with everything below
+
+trend_timeframes: null         # for example [1d, 4h]
+entry_timeframe: 1h
+
+# Your rules in your own words. They are the reference the blocks are checked against.
+trend_definition: null
+market_structure_definition: null
+entry_rules: null
+exit_rules: null
+stop_loss_rule: null
+take_profit_rule: null
+invalidation_rule: null
+setup_cancellation_rule: null
+reentry_rule: null
+sessions: null
+instruments: null
+max_trades: null               # the enforced numbers are in config/risk.yaml
+minimum_reward_to_risk: "3"
+
+# Where the order goes.
+proposer: order_block_limit
+proposer_params:
+  timeframe: 1h
+  swing_strength: null         # candles on each side that make a swing high or low
+  break_by: null               # close or wick
+  kind: null                   # bos, choch or any
+  zone: null                   # body or range
+  entry_at: null               # near_edge, middle or far_edge
+  require_untouched: null      # true: skip a block that price has already returned to
+  max_age_candles: null
+  atr_period: null
+  stop_buffer_atr: null        # room beyond the block, in ATR; "0" for none
+  target_r: "3"
+
+# Every one of these must pass.
+mandatory:
+  - id: higher-timeframe-trend
+    description: The higher timeframe agrees with the trade
+    evaluator: trend_direction
+    params: {timeframe: 4h, swing_strength: null, break_by: null}
+  - id: sweep-then-choch
+    description: Liquidity was swept before the change of character
+    evaluator: sweep_then_choch
+    params:
+      timeframe: 1h
+      swing_strength: null
+      break_by: null
+      reclaim_within: null     # candles allowed to close back inside; 1 means the same candle
+      max_gap: null            # most candles between the sweep and the CHOCH
+      within_candles: null     # how recent the CHOCH must be
+  - id: trading-hours
+    description: Only during my sessions
+    evaluator: session
+    params: {timezone: Africa/Douala, windows: null, weekdays: [mon, tue, wed, thu, fri]}
+
+# Extra evidence. minimum_confirmations of these must pass.
+confirmations: []
+minimum_confirmations: 0
+optional_filters: []

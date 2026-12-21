@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Strategies</title>
+<style>
+  :root { color-scheme: light dark; --line: light-dark(#c9d1cc, #3a443f); --go: light-dark(#17613f, #7fd0a5); }
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 0 auto; padding: 1.25rem; }
+  h1 { font-size: 1.4rem; } h2 { font-size: 1.05rem; margin: 2rem 0 .5rem; }
+  button, input { font: inherit; min-height: 44px; padding: .4rem .8rem; border-radius: 6px; border: 1px solid var(--line); box-sizing: border-box; }
+  button { cursor: pointer; } input { width: 100%; margin-bottom: .6rem; }
+  li { border-top: 1px solid var(--line); padding: .9rem 0; } ul.list { list-style: none; padding: 0; }
+  .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
+  .active { color: var(--go); font-weight: 600; } .small { font-size: .9rem; }
+  pre { overflow-x: auto; border: 1px solid var(--line); padding: .8rem; border-radius: 6px; font-size: .85rem; }
+</style>
+<h1>Strategies</h1>
+<form id="login">
+  <label for="token">Password</label>
+  <input id="token" type="password" autocomplete="current-password" required>
+  <button>Sign in</button>
+</form>
+<main id="app" hidden>
+  <h2><label for="file">Upload a strategy file</label></h2>
+  <input id="file" type="file" accept=".yaml,.yml">
+  <p class="small">Uploading saves a version. It is not used until you press “Use this one”.
+    Switching strategy turns live trading off until the new one is validated.</p>
+  <h2>Versions</h2>
+  <ul id="list" class="list"></ul>
+  <pre id="view" hidden tabindex="0"></pre>
+</main>
+<p id="message" role="status"></p>
+<script>
+  const $ = id => document.getElementById(id);
+  let token = "";
+  const say = text => { $("message").textContent = text; };
+  async function api(path, options = {}) {
+    const r = await fetch(path, { ...options, headers: { Authorization: "Bearer " + token } });
+    const text = await r.text();
+    if (!r.ok) { let d = text; try { d = JSON.parse(text).detail; } catch {} throw new Error(d); }
+    return r.headers.get("content-type").includes("json") ? JSON.parse(text) : text;
+  }
+  const run = f => async e => { e?.preventDefault?.(); try { await f(e); } catch (x) { say(x.message); } };
+  function button(label, action) {
+    const b = document.createElement("button"); b.textContent = label; b.onclick = run(action); return b;
+  }
+  const show = text => { $("view").hidden = false; $("view").textContent = text || "No differences."; $("view").focus(); };
+  async function refresh() {
+    const all = await api("/api/strategies"), active = all.find(e => e.active);
+    $("list").replaceChildren(...all.map(e => {
+      const li = document.createElement("li"), head = document.createElement("div");
+      head.textContent = `${e.id}, version ${e.version}` + (e.active ? " (in use)" : "");
+      if (e.active) head.className = "active";
+      li.append(head);
+      if (e.problems.length) {
+        const d = document.createElement("details"), s = document.createElement("summary"), u = document.createElement("ul");
+        s.textContent = `Draft: ${e.problems.length} to fix`;
+        u.append(...e.problems.map(p => { const i = document.createElement("p"); i.textContent = p; i.className = "small"; return i; }));
+        d.append(s, u); li.append(d);
+      }
+      const a = document.createElement("div"); a.className = "actions";
+      a.append(button("View", async () => show(await api("/api/strategies/" + e.hash))));
+      if (active && !e.active) a.append(button("Compare with current", async () => show(await api(`/api/diff/${active.hash}/${e.hash}`))));
+      if (!e.active && !e.problems.length) a.append(button("Use this one", async () => {
+        if (!confirm(`Switch to version ${e.version}? Live trading will be turned off.`)) return;
+        const r = await api(`/api/strategies/${e.hash}/activate`, { method: "POST" });
+        await refresh(); say(`Version ${r.version} is in use. Mode: ${r.mode}.`);
+      }));
+      li.append(a); return li;
+    }));
+    if (!all.length) { const li = document.createElement("li"); li.textContent = "Nothing uploaded yet."; $("list").append(li); }
+  }
+  $("login").onsubmit = run(async () => {
+    token = $("token").value; await refresh();
+    $("login").hidden = true; $("app").hidden = false; say("");
+  });
+  $("file").onchange = run(async e => {
+    const file = e.target.files[0]; if (!file) return;
+    try {
+      const r = await api("/api/strategies", { method: "POST", body: file });
+      await refresh();
+      say(`Version ${r.version} saved` + (r.problems.length ? ` as a draft with ${r.problems.length} to fix.` : "."));
+    } finally { e.target.value = ""; }
+  });
+</script>
+</html>

@@ -1,0 +1,24 @@
+__pycache__/
+*.egg-info/
+.venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+build/
+dist/
+# Runtime state, data and secrets never go in git
+/var/
+/data/
+*.db
+*.sqlite*
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+
+# Your own strategy and the planning brief stay private
+/strategies/
+/my*.yaml
+/docs/PROJECT_BRIEF.md

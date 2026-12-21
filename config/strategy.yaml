@@ -1,0 +1,27 @@
+# Your strategy. Answer docs/STRATEGY_SPEC.md first; this file is filled from it.
+# null means "not answered yet". While anything is null, the engine refuses to run.
+id: owner-strategy
+version: "0.0.0"
+owner_approved: false
+
+trend_timeframes: null
+entry_timeframe: null
+trend_definition: null
+market_structure_definition: null
+entry_rules: null
+exit_rules: null
+stop_loss_rule: null
+take_profit_rule: null
+minimum_reward_to_risk: null
+invalidation_rule: null
+setup_cancellation_rule: null
+reentry_rule: null
+sessions: null
+instruments: null
+max_trades: null
+
+proposer: null
+mandatory: []
+confirmations: []
+minimum_confirmations: 0
+optional_filters: []

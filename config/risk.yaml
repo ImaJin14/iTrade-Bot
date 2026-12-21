@@ -1,0 +1,24 @@
+# Portfolio risk limits. Fractions of equity: 0.01 is 1%.
+# These are cautious PLACEHOLDERS, not your decisions. Live modes stay blocked
+# until you set your own numbers and change owner_confirmed to true.
+owner_confirmed: false
+
+risk_per_trade: "0.01"
+daily_loss: "0.03"
+weekly_loss: "0.06"
+monthly_loss: "0.10"
+max_drawdown: "0.15"
+
+max_portfolio_risk: "0.03"
+max_correlated_risk: "0.02"
+max_leverage: "10"
+max_class_leverage: {forex: "10", crypto: "2", index: "5", gold: "5"}
+min_free_margin: "0.5"
+
+max_open_positions: 3
+max_pending_orders: 2
+max_consecutive_losses: 4
+max_trades_per_day: 3
+max_losses_per_day: 2
+max_trades_per_month: null    # null means no monthly cap
+correlation_threshold: "0.7"
