@@ -1,0 +1,33 @@
+# Paper trading on live crypto prices. Copy to config/bot.yaml and adjust.
+# Every symbol must also be listed under `instruments` in your strategy file.
+account: paper              # or mt5_demo (Windows, with the MetaTrader 5 terminal open)
+prices: ccxt                # or mt5
+exchange: kraken
+equity: "500"
+poll_seconds: 30
+
+markets:
+  - symbol: BTC/USD
+    # EXAMPLE costs. Look up the fee for your own account level.
+    costs: {spread: "1", slippage: "2", fee_rate: "0.0025"}
+
+# For MetaTrader 5, use instead:
+# account: mt5_demo
+# prices: mt5
+# server_timezone: Europe/Athens      # your broker's clock; ask them
+# markets:
+#   - {symbol: EURUSD, asset_class: forex, kind: cfd, correlation_group: usd,
+#      costs: {spread: "0.0001", slippage: "0.00002", commission_per_unit: "0"}}
+#   - {symbol: XAUUSD, asset_class: gold, kind: cfd, costs: {spread: "0.3", slippage: "0.1"}}
+
+# News: a CSV you keep up to date. See src/ats/calendar.py for the format.
+calendar: null
+news_minutes_before: 30
+news_minutes_after: 30
+
+# Market conditions to stay out of, for example "sideways, low volatility".
+# Leave empty until `ats walkforward` shows that avoiding them helps.
+blocked_regimes: []
+
+# Checks to skip while nothing can answer them. Not possible in live modes.
+skip_unknown_checks: [regime_suitable, instrument_liquid, no_major_event, volatility_within_limits]

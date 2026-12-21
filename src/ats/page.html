@@ -2,37 +2,71 @@
 <html lang="en">
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Strategies</title>
+<title>iTrade-Bot</title>
 <style>
-  :root { color-scheme: light dark; --line: light-dark(#c9d1cc, #3a443f); --go: light-dark(#17613f, #7fd0a5); }
-  body { font: 16px/1.5 system-ui, sans-serif; max-width: 44rem; margin: 0 auto; padding: 1.25rem; }
-  h1 { font-size: 1.4rem; } h2 { font-size: 1.05rem; margin: 2rem 0 .5rem; }
-  button, input { font: inherit; min-height: 44px; padding: .4rem .8rem; border-radius: 6px; border: 1px solid var(--line); box-sizing: border-box; }
-  button { cursor: pointer; } input { width: 100%; margin-bottom: .6rem; }
-  li { border-top: 1px solid var(--line); padding: .9rem 0; } ul.list { list-style: none; padding: 0; }
-  .actions { display: flex; flex-wrap: wrap; gap: .5rem; margin-top: .6rem; }
-  .active { color: var(--go); font-weight: 600; } .small { font-size: .9rem; }
-  pre { overflow-x: auto; border: 1px solid var(--line); padding: .8rem; border-radius: 6px; font-size: .85rem; }
+  :root { color-scheme: light dark;
+    --bg: light-dark(#f6f7f5, #121614); --panel: light-dark(#fff, #1a201d); --ink: light-dark(#17201b, #e6ece8);
+    --soft: light-dark(#55625b, #9fada5); --line: light-dark(#d5dcd7, #313b36);
+    --go: light-dark(#17613f, #7fd0a5); --stop: light-dark(#a3271f, #ff9c92); --warn: light-dark(#7a4d00, #f0c06a); }
+  * { box-sizing: border-box; }
+  body { font: 16px/1.5 system-ui, sans-serif; margin: 0; background: var(--bg); color: var(--ink); }
+  .wrap { max-width: 62rem; margin: 0 auto; padding: 1rem; }
+  h1 { font-size: 1.25rem; margin: 0; } h2 { font-size: 1.05rem; margin: 1.75rem 0 .5rem; }
+  button, input { font: inherit; color: inherit; min-height: 44px; padding: .4rem .9rem; border-radius: 6px; border: 1px solid var(--line); background: var(--panel); }
+  button { cursor: pointer; } button:disabled { opacity: .5; cursor: default; }
+  :focus-visible { outline: 3px solid var(--go); outline-offset: 2px; }
+  #login input { display: block; width: 100%; max-width: 24rem; margin: .3rem 0 .7rem; }
+  .danger { border-color: var(--stop); color: var(--stop); font-weight: 600; }
+  .row { display: flex; flex-wrap: wrap; gap: .5rem; align-items: center; }
+  .status { border: 1px solid var(--line); background: var(--panel); border-radius: 8px; padding: .8rem 1rem; margin: 1rem 0; }
+  .status p { margin: .2rem 0; } .up { color: var(--go); } .down { color: var(--stop); } .warn { color: var(--warn); }
+  nav { display: flex; overflow-x: auto; border-bottom: 1px solid var(--line); margin-top: 1rem; }
+  nav button { border: 0; background: none; border-radius: 0; border-bottom: 3px solid transparent; white-space: nowrap; }
+  nav button[aria-selected=true] { border-color: var(--go); font-weight: 600; }
+  dl { display: grid; grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr)); gap: 1rem; margin: 1rem 0; }
+  dt { color: var(--soft); font-size: .9rem; } dd { margin: 0; font-size: 1.25rem; font-variant-numeric: tabular-nums; }
+  .scroll { overflow-x: auto; } table { border-collapse: collapse; width: 100%; font-variant-numeric: tabular-nums; }
+  th, td { text-align: left; padding: .5rem .8rem .5rem 0; border-bottom: 1px solid var(--line); vertical-align: top; }
+  th { font-weight: 500; color: var(--soft); font-size: .9rem; } .small { font-size: .9rem; color: var(--soft); }
+  meter { width: 8rem; height: .8rem; } ul.list { list-style: none; padding: 0; } ul.list li { border-top: 1px solid var(--line); padding: .9rem 0; }
+  pre { overflow-x: auto; border: 1px solid var(--line); background: var(--panel); padding: .8rem; border-radius: 6px; font-size: .85rem; }
+  #message { min-height: 1.5rem; } [hidden] { display: none !important; }
 </style>
-<h1>Strategies</h1>
+<div class="wrap">
+<h1>iTrade-Bot</h1>
 <form id="login">
-  <label for="token">Password</label>
-  <input id="token" type="password" autocomplete="current-password" required>
+  <p><label for="token">Password</label>
+  <input id="token" type="password" autocomplete="current-password" required></p>
   <button>Sign in</button>
 </form>
-<main id="app" hidden>
-  <h2><label for="file">Upload a strategy file</label></h2>
-  <input id="file" type="file" accept=".yaml,.yml">
-  <p class="small">Uploading saves a version. It is not used until you press “Use this one”.
-    Switching strategy turns live trading off until the new one is validated.</p>
-  <h2>Versions</h2>
-  <ul id="list" class="list"></ul>
-  <pre id="view" hidden tabindex="0"></pre>
-</main>
 <p id="message" role="status"></p>
+<main id="app" hidden>
+  <section class="status" aria-label="Status">
+    <p id="mode"></p><div id="alerts"></div>
+    <div class="row" id="controls"></div>
+  </section>
+  <nav role="tablist" id="tabs"></nav>
+  <section id="tab-Overview" role="tabpanel"><dl id="money"></dl>
+    <h2>Open positions</h2><div class="scroll" id="positions"></div>
+    <h2>Waiting orders</h2><div class="scroll" id="orders"></div>
+    <h2>Markets</h2><div class="scroll" id="markets"></div></section>
+  <section id="tab-Risk" role="tabpanel" hidden><h2>Limits</h2><div class="scroll" id="limits"></div>
+    <h2>Exposure by market type</h2><div class="scroll" id="exposure"></div>
+    <h2>What blocks each mode</h2><div id="blockers"></div></section>
+  <section id="tab-Trades" role="tabpanel" hidden><h2>Closed trades</h2><div class="scroll" id="trades"></div></section>
+  <section id="tab-Strategy" role="tabpanel" hidden>
+    <h2><label for="file">Upload a strategy file</label></h2>
+    <input id="file" type="file" accept=".yaml,.yml">
+    <p class="small">Uploading saves a version. It is not used until you press “Use this one”.
+      Switching stops trading until you start it again.</p>
+    <h2>Versions</h2><ul id="list" class="list"></ul><pre id="view" hidden tabindex="0"></pre></section>
+  <section id="tab-Log" role="tabpanel" hidden><h2>Your recent commands</h2><div class="scroll" id="commands"></div>
+    <h2>Decisions and events</h2><div class="scroll" id="log"></div></section>
+</main>
+</div>
 <script>
   const $ = id => document.getElementById(id);
-  let token = "";
+  let token = "", timer = 0;
   const say = text => { $("message").textContent = text; };
   async function api(path, options = {}) {
     const r = await fetch(path, { ...options, headers: { Authorization: "Bearer " + token } });
@@ -41,45 +75,102 @@
     return r.headers.get("content-type").includes("json") ? JSON.parse(text) : text;
   }
   const run = f => async e => { e?.preventDefault?.(); try { await f(e); } catch (x) { say(x.message); } };
-  function button(label, action) {
-    const b = document.createElement("button"); b.textContent = label; b.onclick = run(action); return b;
+  const make = (tag, text, cls) => { const e = document.createElement(tag); if (text != null) e.textContent = text; if (cls) e.className = cls; return e; };
+  function button(label, action, cls) { const b = make("button", label, cls); b.type = "button"; b.onclick = run(action); return b; }
+  const num = (v, d = 2) => v == null ? "–" : Number(v).toLocaleString(undefined, { minimumFractionDigits: d, maximumFractionDigits: d });
+  const price = v => v == null ? "–" : String(Number(Number(v).toPrecision(8)));
+  const signed = v => (Number(v) > 0 ? "+" : "") + num(v);
+  const tone = v => Number(v) > 0 ? "up" : Number(v) < 0 ? "down" : "";
+  const when = v => v ? new Date(v).toLocaleString() : "–";
+  function table(target, heads, rows, empty) {
+    if (!rows.length) { $(target).replaceChildren(make("p", empty, "small")); return; }
+    const t = make("table"), h = make("tr"); h.append(...heads.map(x => { const c = make("th", x); c.scope = "col"; return c; }));
+    const head = make("thead"), body = make("tbody"); head.append(h);
+    body.append(...rows.map(r => { const tr = make("tr"); tr.append(...r.map(c => { const td = make("td"); if (c instanceof Node) td.append(c); else td.textContent = c ?? "–"; return td; })); return tr; }));
+    t.append(head, body); $(target).replaceChildren(t);
+  }
+  const TABS = ["Overview", "Risk", "Trades", "Strategy", "Log"];
+  function open(name) {
+    TABS.forEach(t => { $("tab-" + t).hidden = t !== name; $("nav-" + t).setAttribute("aria-selected", t === name); });
+    if (name === "Strategy") run(versions)();
+  }
+  $("tabs").append(...TABS.map(t => { const b = make("button", t); b.id = "nav-" + t; b.role = "tab"; b.onclick = () => open(t); return b; }));
+
+  const steer = (action, done, question) => async () => {
+    if (question && !confirm(question)) return;
+    await api("/api/control/" + action, { method: "POST" }); await refresh(); say(done);
+  };
+  const ask = (name, argument, question) => async () => {
+    if (!confirm(question)) return;
+    await api(`/api/commands/${name}?argument=${encodeURIComponent(argument)}`, { method: "POST" });
+    await refresh(); say("Sent to the bot. The result appears in the Log tab.");
+  };
+  function controls(s) {
+    const c = [];
+    if (!s.halted) c.push(button("Emergency stop", steer("halt", "Stopped. No new trades, and waiting orders are being cancelled. Open positions are untouched."), "danger"));
+    if (s.halted) c.push(button("Clear the stop", steer("clear-halt", "Cleared. New trades are still paused until you allow them.", "Clear the emergency stop?")));
+    else if (s.paused) c.push(button("Allow new trades", steer("resume", "New trades are allowed.")));
+    else c.push(button("Pause new trades", steer("pause", "Paused. Open positions and waiting orders are untouched.")));
+    if (s.mode === "research") c.push(button("Start paper trading", steer("paper", "Paper trading is on.")));
+    else c.push(button("Turn automatic trading off", steer("research", "Automatic trading is off.")));
+    c.push(button("Cancel waiting orders", ask("cancel_pending", "", "Cancel every waiting order?")));
+    c.push(button("Close all positions", ask("close_all", "", "Close every open position now, at the current price?"), "danger"));
+    $("controls").replaceChildren(...c);
+  }
+  async function refresh() {
+    const s = await api("/api/state"), b = s.bot, names = { research: "Trading is off", paper: "Paper trading, no real money", supervised_live: "Live, you approve each trade", autonomous_live: "Live, automatic" };
+    $("mode").textContent = names[s.mode] + (s.halted ? "" : s.paused ? ". New trades are paused." : "."); $("mode").className = s.halted ? "down" : "";
+    const alerts = [];
+    if (s.halted) alerts.push(["Emergency stop: " + s.halted, "down"]);
+    if (!b) alerts.push(["The bot has not run yet. Start it with: ats run", "warn"]);
+    else {
+      const age = (Date.now() - new Date(b.at)) / 1000;
+      if (age > 180) alerts.push([`The bot is not running. Last seen ${when(b.at)}. Everything below is old.`, "down"]);
+      for (const [k, v] of Object.entries(b.problems)) alerts.push([`${k}: ${v}`, "warn"]);
+    }
+    $("alerts").replaceChildren(...alerts.map(([t, c]) => make("p", t, c)));
+    controls(s);
+    const m = b?.money;
+    $("money").replaceChildren(...[["Equity", m && num(m.equity)], ["Free margin", m && num(m.free_margin)], ["Today", m && signed(m.day), m?.day], ["This week", m && signed(m.week), m?.week], ["This month", m && signed(m.month), m?.month]]
+      .map(([k, v, t]) => { const d = make("div"); d.append(make("dt", k), make("dd", v ?? "–", tone(t))); return d; }));
+    table("positions", ["Market", "Side", "Size", "Entry", "Stop", "Target", "Profit", ""], (b?.positions ?? []).map(p => [p.instrument, p.side, price(p.size), price(p.entry), price(p.stop_loss), price(p.take_profit), make("span", signed(p.profit), tone(p.profit)), button("Close", ask("close", p.id, `Close this ${p.instrument} position now?`))]), "No open positions.");
+    table("orders", ["Market", "Side", "Size", "Entry", "Stop", "Target"], (b?.orders ?? []).map(o => [o.instrument, o.side, price(o.size), price(o.entry), price(o.stop_loss), price(o.take_profit)]), "No waiting orders.");
+    table("markets", ["Market", "Last close", "At", "Conditions"], (b?.markets ?? []).map(x => [x.instrument, price(x.price), when(x.at), x.regime]), "No market data yet.");
+    table("limits", ["Limit", "Used", "Of", ""], (b?.limits ?? []).map(l => { const g = make("meter"); g.min = 0; g.max = l.limit; g.high = l.limit * .8; g.value = l.used; g.setAttribute("aria-label", l.name); return [l.name, num(l.used, l.unit ? 1 : 0) + l.unit, num(l.limit, l.unit ? 1 : 0) + l.unit, g]; }), "No account data yet.");
+    table("exposure", ["Type", "Value"], Object.entries(m?.exposure ?? {}).map(([k, v]) => [k, num(v)]), "Nothing in the market.");
+    table("trades", ["Closed", "Market", "Side", "Entry", "Exit", "Result", "R", "Why"], (b?.trades ?? []).map(t => [when(t.closed_at), t.instrument, t.side, price(t.entry), price(t.exit), make("span", signed(t.profit), tone(t.profit)), t.r == null ? "–" : signed(t.r), (t.reason ?? "–").replace("_", " ")]), "No closed trades yet.");
+    $("blockers").replaceChildren(...Object.entries(s.blockers).map(([k, v]) => { const d = make("details"), u = make("ul"); d.append(make("summary", `${names[k]}: ${v.length ? v.length + " to do" : "ready"}`)); u.append(...v.map(x => make("li", x))); d.append(u); return d; }));
+    table("commands", ["Asked", "Command", "Result"], s.commands.map(c => [when(c.asked_at), c.name.replaceAll("_", " "), c.result ?? "waiting for the bot"]), "None yet.");
+    table("log", ["When", "What", "Details"], s.log.map(e => [when(e.at), e.kind.replaceAll("_", " "), (e.payload.reasons ?? Object.entries(e.payload).filter(([k]) => k !== "hash").map(([k, v]) => `${k}: ${typeof v === "object" ? JSON.stringify(v) : v}`)).join("; ").slice(0, 300)]), "Nothing yet.");
   }
   const show = text => { $("view").hidden = false; $("view").textContent = text || "No differences."; $("view").focus(); };
-  async function refresh() {
+  async function versions() {
     const all = await api("/api/strategies"), active = all.find(e => e.active);
     $("list").replaceChildren(...all.map(e => {
-      const li = document.createElement("li"), head = document.createElement("div");
-      head.textContent = `${e.id}, version ${e.version}` + (e.active ? " (in use)" : "");
-      if (e.active) head.className = "active";
-      li.append(head);
-      if (e.problems.length) {
-        const d = document.createElement("details"), s = document.createElement("summary"), u = document.createElement("ul");
-        s.textContent = `Draft: ${e.problems.length} to fix`;
-        u.append(...e.problems.map(p => { const i = document.createElement("p"); i.textContent = p; i.className = "small"; return i; }));
-        d.append(s, u); li.append(d);
-      }
-      const a = document.createElement("div"); a.className = "actions";
+      const li = make("li"); li.append(make("div", `${e.id}, version ${e.version}` + (e.active ? " (in use)" : ""), e.active ? "up" : ""));
+      if (e.problems.length) { const d = make("details"); d.append(make("summary", `Draft: ${e.problems.length} to fix`), ...e.problems.map(p => make("p", p, "small"))); li.append(d); }
+      const a = make("div", null, "row");
       a.append(button("View", async () => show(await api("/api/strategies/" + e.hash))));
       if (active && !e.active) a.append(button("Compare with current", async () => show(await api(`/api/diff/${active.hash}/${e.hash}`))));
       if (!e.active && !e.problems.length) a.append(button("Use this one", async () => {
-        if (!confirm(`Switch to version ${e.version}? Live trading will be turned off.`)) return;
+        if (!confirm(`Switch to version ${e.version}? Trading stops until you start it again.`)) return;
         const r = await api(`/api/strategies/${e.hash}/activate`, { method: "POST" });
-        await refresh(); say(`Version ${r.version} is in use. Mode: ${r.mode}.`);
+        await versions(); await refresh(); say(`Version ${r.version} is in use. Trading is off.`);
       }));
       li.append(a); return li;
     }));
-    if (!all.length) { const li = document.createElement("li"); li.textContent = "Nothing uploaded yet."; $("list").append(li); }
+    if (!all.length) $("list").append(make("li", "Nothing uploaded yet."));
   }
   $("login").onsubmit = run(async () => {
-    token = $("token").value; await refresh();
-    $("login").hidden = true; $("app").hidden = false; say("");
+    token = $("token").value; await refresh(); $("token").value = "";
+    $("login").hidden = true; $("app").hidden = false; say(""); open("Overview");
+    clearInterval(timer); timer = setInterval(() => refresh().catch(x => say("Cannot reach the dashboard: " + x.message)), 5000);
   });
   $("file").onchange = run(async e => {
     const file = e.target.files[0]; if (!file) return;
     try {
       const r = await api("/api/strategies", { method: "POST", body: file });
-      await refresh();
-      say(`Version ${r.version} saved` + (r.problems.length ? ` as a draft with ${r.problems.length} to fix.` : "."));
+      await versions(); say(`Version ${r.version} saved` + (r.problems.length ? ` as a draft with ${r.problems.length} to fix.` : "."));
     } finally { e.target.value = ""; }
   });
 </script>

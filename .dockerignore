@@ -1,0 +1,7 @@
+.git
+.venv
+var
+data
+strategies
+my*.yaml
+**/__pycache__

@@ -39,6 +39,7 @@ def parser() -> argparse.ArgumentParser:
     diff.add_argument("new")
     web = sub.add_parser("web", help="strategy upload page on this machine")
     web.add_argument("--port", type=int, default=8000)
+    web.add_argument("--host", default="127.0.0.1", help="keep the default unless in a container")
     sub.add_parser("pause", help="stop new entries; positions are not touched")
     sub.add_parser("resume", help="allow new entries again")
     halt = sub.add_parser("halt", help="emergency stop for new entries; leaves live mode")
@@ -64,6 +65,22 @@ def parser() -> argparse.ArgumentParser:
     test.add_argument("--data", type=Path, required=True)
     test.add_argument("--equity", type=Decimal, required=True)
     test.add_argument("--trades", type=Path, help="also save every trade to this CSV")
+
+    walk = sub.add_parser("walkforward", help="judge a strategy on periods it was not tuned on")
+    walk.add_argument("--file", type=Path, required=True)
+    walk.add_argument("--market", type=Path, required=True)
+    walk.add_argument("--data", type=Path, required=True)
+    walk.add_argument("--folds", type=int, default=5)
+
+    bars = sub.add_parser("import-mt5", help="convert a MetaTrader 5 bar export")
+    bars.add_argument("file", type=Path)
+    bars.add_argument("timeframe", type=Timeframe, choices=list(FIXED_DURATIONS))
+    bars.add_argument("--server-timezone", required=True, help="the broker's clock")
+    bars.add_argument("--out", type=Path, required=True)
+
+    run = sub.add_parser("run", help="run the trading loop on a paper or demo account")
+    run.add_argument("--settings", type=Path, default=Path("config/bot.yaml"))
+    run.add_argument("--once", action="store_true", help="one pass, then stop")
 
     fetch = sub.add_parser("fetch", help="download public crypto candles to CSV")
     fetch.add_argument("exchange")
@@ -107,25 +124,11 @@ def _size(args: argparse.Namespace, limits: RiskLimits) -> int:
 
 def _fetch(args: argparse.Namespace) -> int:
     from ats.ccxt_data import CcxtData
+    from ats.market import save_candles
 
     since = datetime.now(UTC) - timedelta(days=args.days)
     candles = CcxtData(args.exchange).candles(args.symbol, args.timeframe, since)
-    args.out.parent.mkdir(parents=True, exist_ok=True)
-    with args.out.open("w", newline="", encoding="utf-8") as handle:
-        writer = csv.writer(handle)
-        writer.writerow(["open_time", "close_time", "open", "high", "low", "close", "volume"])
-        for c in candles:
-            writer.writerow(
-                [
-                    c.open_time.isoformat(),
-                    c.close_time.isoformat(),
-                    c.open,
-                    c.high,
-                    c.low,
-                    c.close,
-                    c.volume,
-                ]
-            )
+    save_candles(args.out, candles)
     print(f"{len(candles)} closed candles written to {args.out}")
     return 0 if candles else 1
 
@@ -206,6 +209,63 @@ def _backtest(args: argparse.Namespace, limits: RiskLimits) -> int:
     return 0
 
 
+def _walkforward(args: argparse.Namespace) -> int:
+    from ats.market import load_candles, load_market
+    from ats.research import Average, measure, walk_forward
+
+    spec = parse(args.file.read_text(encoding="utf-8"))
+    if problems(spec):
+        return _report(spec)
+    candles = load_candles(args.data)
+    trades = measure(spec, load_market(args.market), candles)
+    report = walk_forward(trades, candles[0].open_time, candles[-1].close_time, args.folds)
+
+    def show(a: Average) -> str:
+        if a.mean is None:
+            return "no trades"
+        spread = "" if a.low is None else f" (95% range {a.low:+.2f} to {a.high:+.2f})"
+        return f"{a.count} trades, {a.mean:+.2f} R each{spread}"
+
+    for fold in report.folds:
+        print(f"{fold.start:%Y-%m-%d} to {fold.end:%Y-%m-%d}: {show(fold.plain)}")
+        if fold.avoided:
+            print(f"    avoiding {'; '.join(fold.avoided)}: {show(fold.adaptive)}")
+    print(f"your rules, all test periods: {show(report.plain)}")
+    print(f"with the adaptive filter:     {show(report.adaptive)}")
+    print(report.verdict)
+    return 0
+
+
+def _import(args: argparse.Namespace) -> int:
+    from ats.market import read_mt5_export, save_candles, weekday_gaps
+
+    candles = read_mt5_export(args.file, args.timeframe, args.server_timezone)
+    save_candles(args.out, candles)
+    gaps = weekday_gaps(candles)
+    print(f"{len(candles)} candles, {candles[0].open_time} to {candles[-1].close_time}")
+    print(f"{len(gaps)} gaps outside weekends")
+    for start, end in sorted(gaps, key=lambda g: g[0] - g[1])[:5]:
+        print(f"  {start} to {end}")
+    return 0
+
+
+def _run(args: argparse.Namespace) -> int:
+    from ats.bot import Bot, load_settings
+    from ats.lock import single_process
+
+    with single_process(args.state / "bot.lock"):
+        bot = Bot(load_settings(args.settings), args.state, args.risk)
+        print(f"running on {bot.account.name}, mode {bot.control.mode}")
+        if args.once:
+            bot.step(datetime.now(UTC))
+        else:
+            try:
+                bot.run()
+            except KeyboardInterrupt:
+                print("stopped; open positions keep their stop-loss and take-profit")
+    return 0
+
+
 def _report(spec: StrategySpec) -> int:
     print(f"{spec.id} {spec.version} ({spec.content_hash[:12]})")
     found = problems(spec)
@@ -248,10 +308,16 @@ def main(argv: Sequence[str] | None = None) -> int:
     if args.command == "fetch":
         return _fetch(args)
 
-    if args.command == "backtest":
+    tools = {
+        "backtest": lambda: _backtest(args, limits),
+        "walkforward": lambda: _walkforward(args),
+        "import-mt5": lambda: _import(args),
+        "run": lambda: _run(args),
+    }
+    if args.command in tools:
         try:
-            return _backtest(args, limits)
-        except (LibraryError, OSError, ValueError) as error:
+            return tools[args.command]()
+        except (OSError, ValueError, RuntimeError) as error:
             print(f"refused: {error}", file=sys.stderr)
             return 1
     if args.command == "web":
@@ -259,7 +325,9 @@ def main(argv: Sequence[str] | None = None) -> int:
 
         from ats.web import create_app
 
-        uvicorn.run(create_app(args.state, args.risk), host="127.0.0.1", port=args.port)
+        uvicorn.run(
+            create_app(args.state, args.risk, args.strategy), host=args.host, port=args.port
+        )
         return 0
 
     args.state.mkdir(parents=True, exist_ok=True)

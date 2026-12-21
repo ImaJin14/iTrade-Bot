@@ -269,6 +269,12 @@ class PaperBroker:
         position.overnight += charge
         self.cash -= charge
 
+    def open_profit(self, client_id: str) -> Decimal:
+        position = self.positions[client_id]
+        at = self._now or position.opened_at
+        gross = self._gross(position, self._exit_price(position), at)
+        return gross - position.entry_fees - position.overnight
+
     def _exit_price(self, position: Position) -> Decimal:
         key = position.order.instrument_key
         bid = self._last_bid.get(key, position.entry)

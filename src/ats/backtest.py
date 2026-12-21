@@ -12,11 +12,12 @@ from ats.audit import AuditLog
 from ats.control import SystemControl
 from ats.execution import ExecutionError, OrderManager, OrderType, client_order_id
 from ats.marketdata import MarketView, check_series, resample
-from ats.models import FIXED_DURATIONS, Candle, Timeframe
+from ats.models import FIXED_DURATIONS, Candle, Timeframe, TradeSetup
 from ats.paper import ClosedTrade, PaperBroker
-from ats.qualification import Check, Conditions, qualify
-from ats.risk import RiskEngine, RiskLimits
-from ats.strategy import StrategyEngine, StrategySpec
+from ats.pipeline import consider
+from ats.qualification import Check, Conditions
+from ats.risk import Portfolio, RiskDecision, RiskEngine, RiskLimits
+from ats.strategy import StrategyEngine, StrategySpec, StrategyVerdict
 
 ZERO = Decimal(0)
 
@@ -127,36 +128,38 @@ def run_backtest(
         setup = engine.propose(view, instrument_key)
         if setup is None or orders.status(client_order_id(setup)) is not None:
             continue
-        verdict = engine.evaluate(view, setup)
-        decision = risk_engine.assess(
+        portfolio = broker.portfolio()
+        rate = broker.fx(instrument.quote_currency, candle.close_time)
+
+        def assess(
+            _: StrategyVerdict,
+            setup: TradeSetup = setup,
+            portfolio: Portfolio = portfolio,
+            rate: Decimal = rate,
+        ) -> RiskDecision:
+            return risk_engine.assess(
+                setup,
+                instrument,
+                portfolio,
+                costs,
+                quote_to_account=rate,
+                margin_rate=broker.margin_rate[instrument_key],
+            )
+
+        result, decision, record = consider(
+            engine,
+            view,
             setup,
             instrument,
-            broker.portfolio(),
             costs,
-            quote_to_account=broker.fx(instrument.quote_currency, candle.close_time),
-            margin_rate=broker.margin_rate[instrument_key],
-        )
-        result = qualify(
-            engine.spec,
-            setup,
-            verdict,
-            decision,
-            costs.spread + 2 * costs.slippage,
+            assess,
             Conditions(),
             max_cost_share=max_cost_share,
             waived=waived,
             live=False,
         )
-        audit.record(
-            "setup.accepted" if result.accepted else "setup.rejected",
-            {
-                "setup": setup.model_dump(mode="json"),
-                "checks": result.checks,
-                "reasons": result.reasons,
-                "rules": {k: [v.passed, v.evidence] for k, v in verdict.results.items()},
-            },
-            at=candle.close_time,
-        )
+        kind = "setup.accepted" if result.accepted else "setup.rejected"
+        audit.record(kind, record, at=candle.close_time)
         if not result.accepted:
             # A setup is offered on many candles; count each reason once per setup.
             fresh = {(client_order_id(setup), reason) for reason in result.reasons} - counted

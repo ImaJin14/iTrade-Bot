@@ -21,4 +21,5 @@ dist/
 # Your own strategy and the planning brief stay private
 /strategies/
 /my*.yaml
+/config/bot.yaml
 /docs/PROJECT_BRIEF.md

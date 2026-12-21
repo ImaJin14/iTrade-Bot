@@ -72,6 +72,13 @@ class AuditLog:
             if kind is None or k == kind
         ]
 
+    def latest(self, count: int) -> list[AuditEvent]:
+        """Newest first."""
+        rows = self._db.execute(
+            "SELECT seq, at, kind, body FROM audit ORDER BY seq DESC LIMIT ?", (count,)
+        )
+        return [AuditEvent(seq, at, kind, json.loads(body)) for seq, at, kind, body in rows]
+
     def verify(self) -> bool:
         """True when every row still matches the chain. Trailing deletions need a backup to spot."""
         previous = GENESIS

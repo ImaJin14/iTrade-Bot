@@ -15,7 +15,16 @@ from pathlib import Path
 import yaml
 from pydantic import Field, model_validator
 
-from ats.models import AssetClass, Frozen, Instrument, NonNegative, Positive, TradeSetup
+from ats.models import (
+    AssetClass,
+    ContractKind,
+    Frozen,
+    Instrument,
+    NonNegative,
+    Positive,
+    Side,
+    TradeSetup,
+)
 
 ZERO = Decimal(0)
 Fraction = Decimal
@@ -125,6 +134,12 @@ def loss_per_unit(
     return per_unit * quote_to_account
 
 
+def round_trip_cost(entry: Decimal, stop: Decimal, instrument: Instrument, costs: Costs) -> Decimal:
+    """Every cost of opening and closing, as a price distance."""
+    fees = (entry + stop) * costs.fee_rate + costs.commission_per_unit / instrument.contract_size
+    return costs.spread + 2 * costs.slippage + fees
+
+
 def _loss(start: Decimal, equity: Decimal) -> Decimal:
     return max(ZERO, (start - equity) / start) if start > 0 else Decimal(1)
 
@@ -173,6 +188,8 @@ class RiskEngine:
 
         if setup.instrument_key != instrument.key:
             return refuse("setup and instrument do not match")
+        if instrument.kind is ContractKind.SPOT and setup.side is Side.SELL:
+            return refuse("a spot market cannot be sold short")
         if quote_to_account <= 0 or margin_rate <= 0:
             return refuse("conversion rate and margin rate must be positive")
         if p.equity <= 0:

@@ -4,9 +4,9 @@ A rules-first trading platform for forex, crypto, indices and gold. It trades on
 person's written strategy, limits risk across the whole portfolio, and records why
 every setup was taken or refused.
 
-> **Status: foundation. It cannot place real orders.** There is no live venue adapter
-> in this build, and the strategy has not been written down yet. No result here says
-> anything about profitability.
+> **Status: paper and demo trading only. It cannot trade real money.** Paper trading runs on
+> live crypto prices. The MetaTrader 5 demo connection is built but has not been used with a
+> real terminal yet. No result here says anything about profitability.
 
 ## Next step
 
@@ -24,13 +24,34 @@ pip install -e ".[crypto,web,dev]"
 pytest
 ```
 
+## Paper trading
+
+```bash
+cp config/bot.example.yaml config/bot.yaml     # choose markets and your real fees
+ats strategy upload my.yaml && ats strategy activate 1
+ats run                                        # the trading process
+ATS_TOKEN=a-long-password ats web              # the dashboard, http://127.0.0.1:8000
+```
+
+Then sign in and press "Start paper trading". On a Linux server, put `ATS_TOKEN` in `.env`
+and run `docker compose up -d`. For a MetaTrader 5 **demo** account, install with
+`pip install -e ".[web,mt5]"` on the Windows computer where the terminal is open, and use the
+MetaTrader part of the settings file.
+
+## Test on history
+
+```bash
+ats import-mt5 export.csv 15m --server-timezone Europe/Athens --out data/eurusd.csv
+ats backtest --file my.yaml --market config/markets/eurusd-example.yaml --data data/eurusd.csv --equity 500
+ats walkforward --file my.yaml --market config/markets/eurusd-example.yaml --data data/eurusd.csv
+```
+
 ## Use
 
 ```bash
 ats strategy upload my.yaml   # save a new version
 ats strategy activate 1       # use it, or go back to an old one
 ats strategy list             # every version; also: check, show, diff
-ATS_TOKEN=... ats web         # the same on a web page, on this machine only
 ats status        # current mode, and what blocks each mode
 ats pause         # stop new entries; open positions are not touched
 ats halt "why"    # emergency stop for new entries

@@ -251,9 +251,17 @@ def test_cli_round_trip(tmp_path, capsys):
 
 
 def test_web_page(tmp_path):
+    files = (ROOT / "config/risk.yaml", ROOT / "config/strategy.yaml")
     with pytest.raises(RuntimeError, match="ATS_TOKEN"):
-        create_app(tmp_path, ROOT / "config/risk.yaml", "short")
-    web = TestClient(create_app(tmp_path, ROOT / "config/risk.yaml", "a-long-test-password"))
+        create_app(tmp_path, *files, "short")
+    web = TestClient(
+        create_app(
+            tmp_path,
+            ROOT / "config/risk.yaml",
+            ROOT / "config/strategy.yaml",
+            "a-long-test-password",
+        )
+    )
     assert "Upload a strategy" in web.get("/").text
     assert web.get("/api/strategies").status_code == 401
     assert web.post("/api/strategies", content=filled()).status_code == 401

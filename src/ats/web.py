@@ -1,4 +1,4 @@
-"""Small web page to upload, compare and switch strategies.
+"""The dashboard: account, risk, trades, strategies and the emergency controls.
 
 It listens on this machine only. Put HTTPS in front before opening it to a network.
 """
@@ -8,6 +8,7 @@ from __future__ import annotations
 import hmac
 import os
 import threading
+from collections.abc import Callable
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -16,14 +17,16 @@ from fastapi import Depends, FastAPI, HTTPException, Request
 from fastapi.responses import HTMLResponse, PlainTextResponse
 
 from ats.audit import AuditLog
-from ats.control import SystemControl
+from ats.control import ControlError, Mode, SystemControl
 from ats.library import MAX_BYTES, LibraryError, StrategyLibrary
 from ats.risk import load_limits
+from ats.runtime import Runtime
+from ats.strategy import load_strategy
 
 PAGE = (Path(__file__).parent / "page.html").read_text(encoding="utf-8")
 
 
-def create_app(state: Path, risk: Path, token: str | None = None) -> FastAPI:
+def create_app(state: Path, risk: Path, strategy: Path, token: str | None = None) -> FastAPI:
     secret = token or os.environ.get("ATS_TOKEN", "")
     if len(secret) < 16:
         raise RuntimeError("set ATS_TOKEN to a password of at least 16 characters")
@@ -95,5 +98,72 @@ def create_app(state: Path, risk: Path, token: str | None = None) -> FastAPI:
             return {"version": spec.version, "mode": mode}
 
         return call(action)
+
+    def controlled(action: Callable[[SystemControl, AuditLog], Any]) -> Any:
+        def run(library: StrategyLibrary, audit: AuditLog) -> Any:
+            spec = library.active() or load_strategy(strategy)
+            control = SystemControl(state / "control.db", audit, spec, load_limits(risk))
+            try:
+                return action(control, audit)
+            except ControlError as error:
+                raise HTTPException(409, str(error)) from None
+            finally:
+                control.close()
+
+        return call(run)
+
+    @app.get("/api/state", dependencies=guard)
+    def current() -> Any:
+        runtime = Runtime(state / "runtime.db")
+        try:
+            bot, commands = runtime.state(), runtime.recent()
+        finally:
+            runtime.close()
+
+        def read(control: SystemControl, audit: AuditLog) -> dict[str, Any]:
+            return {
+                "mode": control.mode,
+                "paused": control.paused,
+                "halted": control.halt_reason,
+                "blockers": {m.value: control.blockers(m) for m in Mode if m is not Mode.RESEARCH},
+                "bot": bot,
+                "commands": commands,
+                "log": [asdict(e) for e in audit.latest(60)],
+            }
+
+        return controlled(read)
+
+    @app.post("/api/control/{action}", dependencies=guard)
+    def steer(action: str) -> Any:
+        def act(control: SystemControl, _: AuditLog) -> dict[str, Any]:
+            match action:
+                case "pause":
+                    control.pause("web")
+                case "resume":
+                    control.resume("web")
+                case "halt":
+                    control.halt("emergency stop from the dashboard")
+                case "clear-halt":
+                    control.clear_halt("web")
+                case "paper":
+                    control.set_mode(Mode.PAPER, "web")
+                case "research":
+                    control.set_mode(Mode.RESEARCH, "web")
+                case _:
+                    raise HTTPException(404, "no such control")
+            return {"mode": control.mode, "entries_allowed": control.entries_allowed}
+
+        return controlled(act)
+
+    @app.post("/api/commands/{name}", dependencies=guard)
+    def command(name: str, argument: str = "") -> dict[str, int]:
+        """Asks the trading process to act. The result appears under recent commands."""
+        runtime = Runtime(state / "runtime.db")
+        try:
+            return {"id": runtime.ask(name, argument)}
+        except ValueError as error:
+            raise HTTPException(404, str(error)) from None
+        finally:
+            runtime.close()
 
     return app

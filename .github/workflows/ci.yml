@@ -31,3 +31,30 @@ jobs:
           python-version: "3.13"
       - run: pip install -e ".[crypto,web,dev]"
       - run: pytest -m network
+  windows:
+    name: Windows and the real MetaTrader 5 package
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install -e ".[crypto,web,mt5,dev]"
+      - run: python -c "import MetaTrader5; print(MetaTrader5.__version__)"
+      - run: pytest
+  docker:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose build
+        env:
+          ATS_TOKEN: only-for-this-test-run
+      - name: The dashboard starts and asks for a password
+        env:
+          ATS_TOKEN: only-for-this-test-run
+        run: |
+          docker compose up -d dashboard
+          sleep 5
+          curl -fsS http://127.0.0.1:8000/ | grep -q iTrade-Bot
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/api/state)" = 401
+          curl -fsS -H "Authorization: Bearer $ATS_TOKEN" http://127.0.0.1:8000/api/state | grep -q research
